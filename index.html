@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Texas Hold'em Poker</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="game-container">
+        <h1>Texas Hold'em Poker</h1>
+        <div id="table">
+            <div id="community-cards"></div>
+            <div id="pot">Pot: $0</div>
+        </div>
+        <div id="players">
+            <div class="player" id="player0">
+                <div class="name">You</div>
+                <div class="chips">Chips: $1000</div>
+                <div class="cards"></div>
+                <div class="action">Waiting</div>
+                <div class="actions">
+                    <button id="fold">Fold</button>
+                    <button id="call">Call</button>
+                    <button id="raise">Raise</button>
+                    <input type="number" id="raise-amount" min="1" value="10">
+                </div>
+            </div>
+            <div class="player ai" id="player1">
+                <div class="name">AI 1</div>
+                <div class="chips">Chips: $1000</div>
+                <div class="cards"></div>
+                <div class="action">Waiting</div>
+            </div>
+            <div class="player ai" id="player2">
+                <div class="name">AI 2</div>
+                <div class="chips">Chips: $1000</div>
+                <div class="cards"></div>
+                <div class="action">Waiting</div>
+            </div>
+            <div class="player ai" id="player3">
+                <div class="name">AI 3</div>
+                <div class="chips">Chips: $1000</div>
+                <div class="cards"></div>
+                <div class="action">Waiting</div>
+            </div>
+        </div>
+        <div id="messages"></div>
+        <button id="new-hand">New Hand</button>
+    </div>
+    <script src="script.js"></script>
+</body>
+</html>
