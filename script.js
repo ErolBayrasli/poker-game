@@ -6,8 +6,9 @@ class Card {
     }
 
     getValue() {
-        const values = {'2':2, '3':3, '4':4, '5':5, '6':6, '7':7, '8':8, '9':9, '10':10, 'J':11, 'Q':12, 'K':13, 'A':14};
-        return values[this.rank];
+        if (this.rank === 'A') return 11;
+        if (['J', 'Q', 'K'].includes(this.rank)) return 10;
+        return parseInt(this.rank);
     }
 
     toString() {
@@ -56,39 +57,76 @@ class Player {
         this.isHuman = isHuman;
         this.chips = 1000;
         this.hand = [];
-        this.folded = false;
         this.bet = 0;
-        this.action = 'Waiting';
+        this.stood = false;
+        this.busted = false;
     }
 
     reset() {
         this.hand = [];
-        this.folded = false;
         this.bet = 0;
+        this.stood = false;
+        this.busted = false;
     }
 
     addCard(card) {
         this.hand.push(card);
     }
 
-    fold() {
-        this.folded = true;
+    getHandValue() {
+        let value = 0;
+        let aces = 0;
+        for (let card of this.hand) {
+            value += card.value;
+            if (card.rank === 'A') aces++;
+        }
+        while (value > 21 && aces > 0) {
+            value -= 10;
+            aces--;
+        }
+        return value;
     }
 
-    call(amount) {
-        const toCall = Math.min(amount - this.bet, this.chips);
-        this.chips -= toCall;
-        this.bet += toCall;
-        return toCall;
+    isBusted() {
+        return this.getHandValue() > 21;
     }
 
-    raise(amount) {
-        const totalBet = amount;
-        const toRaise = totalBet - this.bet;
-        if (toRaise > this.chips) return 0;
-        this.chips -= toRaise;
-        this.bet += toRaise;
-        return toRaise;
+    canHit() {
+        return !this.stood && !this.busted;
+    }
+
+    hit(card) {
+        this.addCard(card);
+        if (this.isBusted()) {
+            this.busted = true;
+        }
+    }
+
+    stand() {
+        this.stood = true;
+    }
+
+    placeBet(amount) {
+        if (amount <= this.chips) {
+            this.bet = amount;
+            this.chips -= amount;
+            return true;
+        }
+        return false;
+    }
+
+    winBet(multiplier = 1) {
+        this.chips += this.bet * (1 + multiplier);
+        this.bet = 0;
+    }
+
+    loseBet() {
+        this.bet = 0;
+    }
+
+    pushBet() {
+        this.chips += this.bet;
+        this.bet = 0;
     }
 }
 
@@ -100,83 +138,87 @@ class Game {
             new Player('AI 2'),
             new Player('AI 3')
         ];
+        this.dealer = new Player('Dealer');
         this.deck = new Deck();
-        this.communityCards = [];
-        this.pot = 0;
-        this.currentBet = 0;
-        this.dealer = 0;
-        this.currentPlayer = 1; // start after dealer
-        this.phase = 'pre-flop';
+        this.currentPlayer = 0;
+        this.phase = 'betting';
         this.messages = [];
     }
 
-    startNewHand() {
+    startNewRound() {
         this.deck = new Deck();
-        this.communityCards = [];
-        this.pot = 0;
-        this.currentBet = 0;
-        this.players.forEach(p => {
-            p.reset();
-            p.action = 'Waiting';
-        });
-        this.dealer = (this.dealer + 1) % this.players.length;
-        this.currentPlayer = (this.dealer + 1) % this.players.length;
-        this.phase = 'pre-flop';
+        this.players.forEach(p => p.reset());
+        this.dealer.reset();
+        this.currentPlayer = 0;
+        this.phase = 'betting';
         this.messages = [];
+        this.updateUI();
+        this.nextBet();
+    }
 
-        // Deal hole cards
+    nextBet() {
+        if (this.currentPlayer >= this.players.length) {
+            this.phase = 'dealing';
+            this.dealCards();
+            return;
+        }
+        let player = this.players[this.currentPlayer];
+        if (player.isHuman) {
+            this.enableBetting();
+        } else {
+            this.aiBet();
+        }
+    }
+
+    aiBet() {
+        let player = this.players[this.currentPlayer];
+        let betAmount = Math.min(50, player.chips);
+        player.placeBet(betAmount);
+        this.addMessage(`${player.name} bets $${betAmount}.`);
+        this.currentPlayer++;
+        this.nextBet();
+    }
+
+    humanBet(amount) {
+        let player = this.players[0];
+        if (player.placeBet(amount)) {
+            this.addMessage(`You bet $${amount}.`);
+            this.disableBetting();
+            this.currentPlayer++;
+            this.nextBet();
+        } else {
+            this.addMessage('Not enough chips!');
+        }
+    }
+
+    dealCards() {
+        // Deal 2 cards to each player and dealer
         for (let i = 0; i < 2; i++) {
             for (let player of this.players) {
-                player.addCard(this.deck.deal());
+                if (player.bet > 0) {
+                    player.addCard(this.deck.deal());
+                }
             }
+            this.dealer.addCard(this.deck.deal());
         }
-
-        // Blinds
-        this.players[(this.dealer + 1) % 4].call(5);
-        this.players[(this.dealer + 2) % 4].call(10);
-        this.pot += 15;
-        this.currentBet = 10;
-
+        this.phase = 'playing';
+        this.currentPlayer = 0;
         this.updateUI();
         this.nextTurn();
     }
 
-    nextPhase() {
-        if (this.phase === 'pre-flop') {
-            this.phase = 'flop';
-            this.communityCards.push(this.deck.deal(), this.deck.deal(), this.deck.deal());
-        } else if (this.phase === 'flop') {
-            this.phase = 'turn';
-            this.communityCards.push(this.deck.deal());
-        } else if (this.phase === 'turn') {
-            this.phase = 'river';
-            this.communityCards.push(this.deck.deal());
-        } else if (this.phase === 'river') {
-            this.showdown();
-            return;
-        }
-        this.currentBet = 0;
-        this.players.forEach(p => p.bet = 0);
-        this.currentPlayer = (this.dealer + 1) % this.players.length;
-        this.nextTurn();
-    }
-
     nextTurn() {
-        let activePlayers = this.players.filter(p => !p.folded && p.chips > 0);
-        if (activePlayers.length <= 1) {
-            this.endHand(activePlayers[0]);
+        if (this.currentPlayer >= this.players.length) {
+            this.dealerPlay();
             return;
         }
-
-        while (true) {
-            if (this.players[this.currentPlayer].folded || this.players[this.currentPlayer].chips === 0) {
-                this.currentPlayer = (this.currentPlayer + 1) % this.players.length;
-                continue;
-            }
-            break;
+        let player = this.players[this.currentPlayer];
+        if (player.bet === 0 || player.busted) {
+            this.currentPlayer++;
+            this.nextTurn();
+            return;
         }
-
-        if (this.players[this.currentPlayer].isHuman) {
+        if (player.isHuman) {
             this.enableActions();
         } else {
             this.aiAction();
@@ -185,94 +227,86 @@ class Game {
 
     aiAction() {
         let player = this.players[this.currentPlayer];
-        // Simple AI: random action
-        let action = Math.random();
-        if (action < 0.3) {
-            player.fold();
-            player.action = 'Folded';
-            this.addMessage(`${player.name} folds.`);
-        } else if (action < 0.7) {
-            let called = player.call(this.currentBet);
-            this.pot += called;
-            player.action = `Called $${called}`;
-            this.addMessage(`${player.name} calls $${called}.`);
-        } else {
-            let raiseAmount = this.currentBet + Math.floor(Math.random() * 50) + 10;
-            let raised = player.raise(raiseAmount);
-            if (raised > 0) {
-                this.currentBet = player.bet;
-                this.pot += raised;
-                player.action = `Raised to $${raiseAmount}`;
-                this.addMessage(`${player.name} raises to $${raiseAmount}.`);
+        setTimeout(() => {
+            if (player.getHandValue() < 17) {
+                player.hit(this.deck.deal());
+                this.addMessage(`${player.name} hits.`);
+                if (player.isBusted()) {
+                    this.addMessage(`${player.name} busts!`);
+                }
             } else {
-                player.fold();
-                player.action = 'Folded';
-                this.addMessage(`${player.name} folds (can't raise).`);
+                player.stand();
+                this.addMessage(`${player.name} stands.`);
             }
-        }
-        this.currentPlayer = (this.currentPlayer + 1) % this.players.length;
-        this.checkRoundEnd();
+            this.currentPlayer++;
+            this.nextTurn();
+        }, 1000);
     }
 
-    humanAction(action, amount = 0) {
+    humanAction(action) {
         let player = this.players[0];
-        if (action === 'fold') {
-            player.fold();
-            player.action = 'Folded';
-            this.addMessage('You fold.');
-        } else if (action === 'call') {
-            let called = player.call(this.currentBet);
-            this.pot += called;
-            player.action = `Called $${called}`;
-            this.addMessage(`You call $${called}.`);
-        } else if (action === 'raise') {
-            let raiseAmount = this.currentBet + amount;
-            let raised = player.raise(raiseAmount);
-            if (raised > 0) {
-                this.currentBet = player.bet;
-                this.pot += raised;
-                player.action = `Raised to $${raiseAmount}`;
-                this.addMessage(`You raise to $${raiseAmount}.`);
-            } else {
-                player.action = 'Not enough chips';
-                this.addMessage('Not enough chips to raise.');
+        if (action === 'hit') {
+            player.hit(this.deck.deal());
+            this.addMessage('You hit.');
+            if (player.isBusted()) {
+                this.addMessage('You bust!');
+                this.disableActions();
+                this.currentPlayer++;
+                this.nextTurn();
                 return;
             }
-        }
-        this.disableActions();
-        this.currentPlayer = (this.currentPlayer + 1) % this.players.length;
-        this.checkRoundEnd();
-    }
-
-    checkRoundEnd() {
-        let active = this.players.filter(p => !p.folded);
-        let allCalled = active.every(p => p.bet === this.currentBet || p.chips === 0);
-        if (allCalled) {
-            this.nextPhase();
-        } else {
+        } else if (action === 'stand') {
+            player.stand();
+            this.addMessage('You stand.');
+            this.disableActions();
+            this.currentPlayer++;
             this.nextTurn();
         }
     }
 
-    showdown() {
-        let active = this.players.filter(p => !p.folded);
-        if (active.length === 1) {
-            this.endHand(active[0]);
-            return;
-        }
-        // Simple winner: highest card
-        let winner = active.reduce((best, p) => {
-            let bestVal = Math.max(...best.hand.map(c => c.value));
-            let pVal = Math.max(...p.hand.map(c => c.value));
-            return pVal > bestVal ? p : best;
-        });
-        this.endHand(winner);
+    dealerPlay() {
+        this.phase = 'dealer';
+        this.updateUI();
+        // Reveal dealer's second card
+        setTimeout(() => {
+            while (this.dealer.getHandValue() < 17) {
+                this.dealer.hit(this.deck.deal());
+                this.addMessage('Dealer hits.');
+            }
+            if (this.dealer.isBusted()) {
+                this.addMessage('Dealer busts!');
+            } else {
+                this.addMessage('Dealer stands.');
+            }
+            this.settleBets();
+        }, 1000);
     }
 
-    endHand(winner) {
-        winner.chips += this.pot;
-        this.addMessage(`${winner.name} wins $${this.pot}!`);
+    settleBets() {
+        let dealerValue = this.dealer.getHandValue();
+        for (let player of this.players) {
+            if (player.bet > 0) {
+                let playerValue = player.getHandValue();
+                if (player.busted) {
+                    this.addMessage(`${player.name} loses $${player.bet}.`);
+                    player.loseBet();
+                } else if (this.dealer.busted || playerValue > dealerValue) {
+                    let payout = playerValue === 21 && player.hand.length === 2 ? 1.5 : 1;
+                    this.addMessage(`${player.name} wins $${player.bet * payout}!`);
+                    player.winBet(payout - 1);
+                } else if (playerValue === dealerValue) {
+                    this.addMessage(`${player.name} pushes.`);
+                    player.pushBet();
+                } else {
+                    this.addMessage(`${player.name} loses $${player.bet}.`);
+                    player.loseBet();
+                }
+            }
+        }
         this.updateUI();
+        setTimeout(() => {
+            this.startNewRound();
+        }, 3000);
     }
 
     addMessage(msg) {
@@ -282,83 +316,81 @@ class Game {
     }
 
     updateUI() {
-        // Community cards
-        let commDiv = document.getElementById('community-cards');
-        commDiv.innerHTML = '';
-        for (let card of this.communityCards) {
-            let div = document.createElement('div');
-            div.className = 'card' + (card.isRed() ? ' red' : '');
-            div.innerText = card.toString();
-            commDiv.appendChild(div);
+        // Dealer
+        let dealerDiv = document.getElementById('dealer');
+        dealerDiv.querySelector('.name').innerText = 'Dealer';
+        let dealerCardsDiv = dealerDiv.querySelector('.cards');
+        dealerCardsDiv.innerHTML = '';
+        for (let i = 0; i < this.dealer.hand.length; i++) {
+            let card = this.dealer.hand[i];
+            let cardDiv = document.createElement('div');
+            cardDiv.className = 'card' + (card.isRed() ? ' red' : '');
+            if (this.phase === 'dealer' || i === 0) {
+                cardDiv.innerText = card.toString();
+            } else {
+                cardDiv.innerText = '??';
+            }
+            dealerCardsDiv.appendChild(cardDiv);
         }
-
-        // Pot
-        document.getElementById('pot').innerText = `Pot: $${this.pot}`;
+        dealerDiv.querySelector('.value').innerText = this.phase === 'dealer' ? `Value: ${this.dealer.getHandValue()}` : 'Value: ?';
 
         // Players
         for (let i = 0; i < this.players.length; i++) {
             let p = this.players[i];
             let div = document.getElementById(`player${i}`);
-            div.classList.toggle('your-turn', i === this.currentPlayer && p.isHuman && !p.folded);
+            div.classList.toggle('your-turn', i === this.currentPlayer && p.isHuman && this.phase === 'playing' && p.canHit());
+            div.querySelector('.name').innerText = p.name;
             div.querySelector('.chips').innerText = `Chips: $${p.chips}`;
-            let actionText = p.action;
-            if (i === this.currentPlayer && !p.folded) {
-                actionText = p.isHuman ? 'Your turn' : 'Thinking...';
-            }
-            div.querySelector('.action').innerText = actionText;
+            div.querySelector('.bet').innerText = `Bet: $${p.bet}`;
+            let valueText = p.hand.length > 0 ? `Value: ${p.getHandValue()}` : 'Value: 0';
+            if (p.busted) valueText += ' (Busted)';
+            div.querySelector('.value').innerText = valueText;
             let cardsDiv = div.querySelector('.cards');
             cardsDiv.innerHTML = '';
-            if (p.isHuman || this.phase === 'showdown') {
-                for (let card of p.hand) {
-                    let cardDiv = document.createElement('div');
-                    cardDiv.className = 'card' + (card.isRed() ? ' red' : '');
-                    cardDiv.innerText = card.toString();
-                    cardsDiv.appendChild(cardDiv);
-                }
-            } else {
-                for (let j = 0; j < p.hand.length; j++) {
-                    let cardDiv = document.createElement('div');
-                    cardDiv.className = 'card';
-                    cardDiv.innerText = '??';
-                    cardsDiv.appendChild(cardDiv);
-                }
+            for (let card of p.hand) {
+                let cardDiv = document.createElement('div');
+                cardDiv.className = 'card' + (card.isRed() ? ' red' : '');
+                cardDiv.innerText = card.toString();
+                cardsDiv.appendChild(cardDiv);
             }
         }
     }
 
+    enableBetting() {
+        document.getElementById('bet-amount').disabled = false;
+        document.getElementById('place-bet').disabled = false;
+    }
+
+    disableBetting() {
+        document.getElementById('bet-amount').disabled = true;
+        document.getElementById('place-bet').disabled = true;
+    }
+
     enableActions() {
-        document.getElementById('fold').disabled = false;
-        document.getElementById('call').disabled = false;
-        document.getElementById('raise').disabled = false;
-        document.getElementById('raise-amount').disabled = false;
+        document.getElementById('hit').disabled = false;
+        document.getElementById('stand').disabled = false;
     }
 
     disableActions() {
-        document.getElementById('fold').disabled = true;
-        document.getElementById('call').disabled = true;
-        document.getElementById('raise').disabled = true;
-        document.getElementById('raise-amount').disabled = true;
+        document.getElementById('hit').disabled = true;
+        document.getElementById('stand').disabled = true;
     }
 }
 
 let game = new Game();
 
-document.getElementById('new-hand').addEventListener('click', () => {
-    game.startNewHand();
+document.getElementById('place-bet').addEventListener('click', () => {
+    let amount = parseInt(document.getElementById('bet-amount').value);
+    game.humanBet(amount);
 });
 
-document.getElementById('fold').addEventListener('click', () => {
-    game.humanAction('fold');
+document.getElementById('hit').addEventListener('click', () => {
+    game.humanAction('hit');
 });
 
-document.getElementById('call').addEventListener('click', () => {
-    game.humanAction('call');
+document.getElementById('stand').addEventListener('click', () => {
+    game.humanAction('stand');
 });
 
-document.getElementById('raise').addEventListener('click', () => {
-    let amount = parseInt(document.getElementById('raise-amount').value);
-    game.humanAction('raise', amount);
-});
-
-// Start first hand
-game.startNewHand();
+// Start first round
+game.startNewRound();
