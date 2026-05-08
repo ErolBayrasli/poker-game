@@ -248,6 +248,7 @@ class Game {
         if (action === 'hit') {
             player.hit(this.deck.deal());
             this.addMessage('You hit.');
+            this.updateUI();
             if (player.isBusted()) {
                 this.addMessage('You bust!');
                 this.disableActions();
@@ -313,6 +314,25 @@ class Game {
         this.messages.push(msg);
         if (this.messages.length > 5) this.messages.shift();
         document.getElementById('messages').innerText = this.messages.join('\n');
+        // Trigger animation by removing and re-adding class
+        let msgDiv = document.getElementById('messages');
+        msgDiv.classList.remove('animate');
+        setTimeout(() => msgDiv.classList.add('animate'), 10);
+
+        // Show popup for your win messages
+        if (msg.includes('You wins')) {
+            this.showPopup('🎉 You Won! 🎉', msg);
+        }
+    }
+
+    showPopup(title, message) {
+        document.getElementById('popup-title').innerText = title;
+        document.getElementById('popup-message').innerText = message;
+        document.getElementById('popup').style.display = 'flex';
+        // Auto-hide after 5 seconds
+        setTimeout(() => {
+            document.getElementById('popup').style.display = 'none';
+        }, 5000);
     }
 
     updateUI() {
@@ -390,6 +410,10 @@ document.getElementById('hit').addEventListener('click', () => {
 
 document.getElementById('stand').addEventListener('click', () => {
     game.humanAction('stand');
+});
+
+document.getElementById('popup-close').addEventListener('click', () => {
+    document.getElementById('popup').style.display = 'none';
 });
 
 // Start first round
