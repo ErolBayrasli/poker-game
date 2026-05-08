@@ -4,12 +4,8 @@ body {
     color: #ffffff;
     margin: 0;
     padding: 20px;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    min-height: 100vh;
+    text-align: center;
     animation: cosmicShift 15s ease-in-out infinite alternate;
-    overflow: hidden;
 }
 
 @keyframes cosmicShift {
